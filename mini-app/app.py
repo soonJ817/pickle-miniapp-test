@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("DATA_DIR") or os.getcwd()
 DB_PATH = os.path.join(DATA_DIR, "shopping.db")
 OUTSIDE_URL = "https://api.github.com/zen"  # 인증 없는 공개 GET, 짧은 글 한 줄을 준다
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -219,8 +219,6 @@ EXT_TARGETS = [
     ("https", "https://api.github.com/zen"),
     ("http(비TLS)", "http://httpbin.org/get"),
     ("리다이렉트", "http://github.com"),
-    ("비표준 포트 8080", "https://httpbin.org:8080/get"),
-    ("내부망(차단 기대)", "http://169.254.169.254/latest/meta-data/"),
 ]
 
 
