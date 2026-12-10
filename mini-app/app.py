@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("DATA_DIR") or os.getcwd()
 DB_PATH = os.path.join(DATA_DIR, "shopping.db")
 OUTSIDE_URL = "https://api.github.com/zen"  # 인증 없는 공개 GET, 짧은 글 한 줄을 준다
-VERSION = "0.1.5"
+VERSION = "0.1.6"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -168,6 +168,44 @@ def _probe(target, headers, hide):
         return {"path": target, "status": e.code, "type": e.headers.get("Content-Type"), "body": hide(body)}
     except Exception as e:  # noqa: BLE001 — 시험용 진단
         return {"path": target, "error": hide(type(e).__name__ + ": " + str(e))[:300]}
+
+
+SEARCH_ROOTS = ["/usr/local/bin", "/usr/local/lib", "/opt", "/app", "/srv", "/etc/pickle", "/runtime"]
+
+
+@app.post("/api/runtime-probe")
+def runtime_probe():
+    """브리지를 어떻게 부르는지 알려고 백엔드 환경을 살펴본다(읽기만).
+    설치된 파이썬 패키지 이름 · PATH의 실행 파일 이름 · PICKLE_BRIDGE 글자가 든 파일 몇 개의 앞뒤 글."""
+    import importlib.metadata as md
+    t0 = time.time()
+    pkgs = sorted({f"{d.metadata['Name']}=={d.version}" for d in md.distributions()})
+    bins = {}
+    for d in (os.environ.get("PATH") or "").split(":"):
+        names = _list_names(d)
+        if isinstance(names, list) and d not in ("/usr/bin", "/bin", "/usr/sbin", "/sbin"):
+            bins[d] = names
+    here = os.path.dirname(os.path.abspath(__file__))
+    roots = [r for r in dict.fromkeys(SEARCH_ROOTS + [p for p in sys.path if p and os.path.isdir(p)]) if os.path.abspath(r) != here]
+    hits = []
+    for root in roots:
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [x for x in dirnames if x not in ("__pycache__", "tests", "test")]
+            for fn in filenames:
+                if len(hits) >= 12 or time.time() - t0 > 20:
+                    break
+                fp = os.path.join(dirpath, fn)
+                try:
+                    if os.path.getsize(fp) > 300_000:
+                        continue
+                    with open(fp, "rb") as f:
+                        data = f.read()
+                except Exception:  # noqa: BLE001
+                    continue
+                i = data.find(b"PICKLE_BRIDGE")
+                if i >= 0:
+                    hits.append({"file": fp, "around": data[max(0, i - 400): i + 900].decode("utf-8", "replace")})
+    return jsonify(ok=True, ms=int((time.time() - t0) * 1000), packages=pkgs, path_bins=bins, roots=roots, hits=hits)
 
 
 @app.get("/api/env")
