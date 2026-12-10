@@ -140,7 +140,6 @@ function checkAll() {
     .then(function (d) { d.ms = Date.now() - t0; result.outside_front = d; mark('r-out-front', d.ok, d.ok ? '됨 (' + d.ms + 'ms)' : '안 됨 — ' + d.text); });
 
   api('GET', 'api/env').then(function (d) { result.env = d; });
-  api('POST', 'api/runtime-probe', {}).then(function (d) { result.runtime = d; });
   api('POST', 'api/bridge-probe', {}).then(function (d) {
     result.bridge = d;
     var found = (d && d.found) || [];
