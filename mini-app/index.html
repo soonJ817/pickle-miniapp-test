@@ -55,6 +55,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:.78rem;background:var(--
     <div class="row"><b>바깥 서버 호출(백엔드)</b><span id="r-out-back" class="wait">확인 중…</span></div>
     <div class="row"><b>바깥 서버 호출(화면)</b><span id="r-out-front" class="wait">확인 중…</span></div>
     <div class="row"><b>화면 저장소(localStorage)</b><span id="r-local" class="wait">확인 중…</span></div>
+    <div class="row"><b>피클 연결(브리지)</b><span id="r-bridge" class="wait">확인 중…</span></div>
     <div class="actions">
       <button class="ghost" id="recheck" type="button">다시 확인</button>
       <button id="copy" type="button">결과 복사</button>
@@ -102,7 +103,7 @@ function say(msg) { var n = $('note'); n.hidden = !msg; n.textContent = msg || '
 function after(d) { if (d && d.items) { render(d.items); say(''); } else if (d && d.detail) { say(d.detail); } }
 
 function checkAll() {
-  ['r-backend', 'r-store', 'r-out-back', 'r-out-front', 'r-local'].forEach(function (id) { mark(id, null, '확인 중…'); });
+  ['r-backend', 'r-store', 'r-out-back', 'r-out-front', 'r-local', 'r-bridge'].forEach(function (id) { mark(id, null, '확인 중…'); });
 
   // 화면 저장소
   try {
@@ -138,6 +139,11 @@ function checkAll() {
     .then(function (d) { d.ms = Date.now() - t0; result.outside_front = d; mark('r-out-front', d.ok, d.ok ? '됨 (' + d.ms + 'ms)' : '안 됨 — ' + d.text); });
 
   api('GET', 'api/env').then(function (d) { result.env = d; });
+  api('POST', 'api/bridge-probe', {}).then(function (d) {
+    result.bridge = d;
+    var ok = d && d.ok && d.paths && d.paths.some(function (p) { return p.status && p.status < 400; });
+    mark('r-bridge', !!ok, !d || !d.ok ? '없음 — ' + ((d && d.detail) || '') : (d.paths || []).map(function (p) { return (p.status || 'X'); }).join(' · '));
+  });
 }
 
 $('addForm').addEventListener('submit', function (ev) {

@@ -14,6 +14,7 @@ import platform
 import sqlite3
 import sys
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
@@ -23,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("DATA_DIR") or os.getcwd()
 DB_PATH = os.path.join(DATA_DIR, "shopping.db")
 OUTSIDE_URL = "https://api.github.com/zen"  # 인증 없는 공개 GET, 짧은 글 한 줄을 준다
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -130,6 +131,43 @@ def check_outside():
         ok, status, detail = False, None, type(err).__name__ + ": " + str(err)[:200]
     ms = int((time.monotonic() - started) * 1000)
     return jsonify(ok=ok, status=status, ms=ms, url=OUTSIDE_URL, detail=detail)
+
+
+BRIDGE_PATHS = ["", "/openapi.json", "/docs", "/health", "/v1", "/tools", "/capabilities"]
+
+
+@app.post("/api/bridge-probe")
+def bridge_probe():
+    """피클이 백엔드에 넘겨 주는 PICKLE_BRIDGE_URL이 무엇을 하는지 GET으로만 살펴본다.
+    토큰 값은 화면에 보이지 않게 지운다. 쓰기 요청은 보내지 않는다."""
+    url = (os.environ.get("PICKLE_BRIDGE_URL") or "").rstrip("/")
+    token = os.environ.get("PICKLE_BRIDGE_TOKEN") or ""
+    if not url:
+        return jsonify(ok=False, detail="PICKLE_BRIDGE_URL 없음")
+    hide = (lambda t: t.replace(token, "<토큰>")) if token else (lambda t: t)
+    out = {"url": url, "token_set": bool(token), "token_len": len(token), "paths": []}
+    for path in BRIDGE_PATHS:
+        out["paths"].append(_probe(url + path, {"Authorization": "Bearer " + token} if token else {}, hide))
+    root = out["paths"][0]
+    if token and root.get("status") in (401, 403):
+        out["root_x_header"] = _probe(url, {"X-Pickle-Bridge-Token": token}, hide)
+        out["root_no_auth"] = _probe(url, {}, hide)
+    return jsonify(ok=True, **out)
+
+
+def _probe(target, headers, hide):
+    req = urllib.request.Request(target, headers={"User-Agent": "pickle-miniapp-test", **headers})
+    t0 = time.time()
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            body = r.read(1500).decode("utf-8", "replace")
+            return {"path": target, "status": r.status, "type": r.headers.get("Content-Type"),
+                    "ms": int((time.time() - t0) * 1000), "body": hide(body)}
+    except urllib.error.HTTPError as e:
+        body = e.read(800).decode("utf-8", "replace")
+        return {"path": target, "status": e.code, "type": e.headers.get("Content-Type"), "body": hide(body)}
+    except Exception as e:  # noqa: BLE001 — 시험용 진단
+        return {"path": target, "error": hide(type(e).__name__ + ": " + str(e))[:300]}
 
 
 @app.get("/api/env")
