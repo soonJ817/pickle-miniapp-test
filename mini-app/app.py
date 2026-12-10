@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("DATA_DIR") or os.getcwd()
 DB_PATH = os.path.join(DATA_DIR, "shopping.db")
 OUTSIDE_URL = "https://api.github.com/zen"  # 인증 없는 공개 GET, 짧은 글 한 줄을 준다
-VERSION = "0.1.6"
+VERSION = "0.1.7"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -133,7 +133,11 @@ def check_outside():
     return jsonify(ok=ok, status=status, ms=ms, url=OUTSIDE_URL, detail=detail)
 
 
-BRIDGE_PATHS = ["", "/openapi.json", "/docs", "/health", "/v1", "/tools", "/capabilities"]
+BRIDGE_PATHS = ["", "/openapi.json", "/docs", "/health", "/v1", "/tools", "/capabilities",
+                "/api", "/rpc", "/mcp", "/v1/tools", "/api/tools", "/accounts", "/connections", "/calendar",
+                "/contacts", "/memory", "/notify", "/notifications", "/tasks", "/agent", "/chat", "/storage",
+                "/kv", "/files", "/fetch", "/proxy", "/llm", "/ai", "/v1/models", "/models", "/me", "/user",
+                "/integrations", "/device", "/data", "/state", "/secrets", "/ping", "/status", "/version"]
 
 
 @app.post("/api/bridge-probe")
@@ -148,6 +152,13 @@ def bridge_probe():
     out = {"url": url, "token_set": bool(token), "token_len": len(token), "paths": []}
     for path in BRIDGE_PATHS:
         out["paths"].append(_probe(url + path, {"Authorization": "Bearer " + token} if token else {}, hide))
+    out["rpc"] = []
+    for path in ("/mcp", "/rpc", ""):
+        out["rpc"].append(_probe(url + path, {"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                                              "Accept": "application/json, text/event-stream"}, hide,
+                                 data=b'{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'))
+    out["found"] = [p["path"] for p in out["paths"] if p.get("status") and p["status"] != 404]
+    out["paths"] = [p for p in out["paths"] if p.get("status") != 404] or out["paths"][:1]
     root = out["paths"][0]
     if token and root.get("status") in (401, 403):
         out["root_x_header"] = _probe(url, {"X-Pickle-Bridge-Token": token}, hide)
@@ -155,8 +166,8 @@ def bridge_probe():
     return jsonify(ok=True, **out)
 
 
-def _probe(target, headers, hide):
-    req = urllib.request.Request(target, headers={"User-Agent": "pickle-miniapp-test", **headers})
+def _probe(target, headers, hide, data=None):
+    req = urllib.request.Request(target, data=data, headers={"User-Agent": "pickle-miniapp-test", **headers})
     t0 = time.time()
     try:
         with urllib.request.urlopen(req, timeout=8) as r:
@@ -164,7 +175,10 @@ def _probe(target, headers, hide):
             return {"path": target, "status": r.status, "type": r.headers.get("Content-Type"),
                     "ms": int((time.time() - t0) * 1000), "body": hide(body)}
     except urllib.error.HTTPError as e:
-        body = e.read(800).decode("utf-8", "replace")
+        try:
+            body = e.read(800).decode("utf-8", "replace")
+        except Exception as e2:  # noqa: BLE001 — 몸통을 못 읽어도 상태는 남긴다
+            body = "(몸통 못 읽음: " + type(e2).__name__ + ")"
         return {"path": target, "status": e.code, "type": e.headers.get("Content-Type"), "body": hide(body)}
     except Exception as e:  # noqa: BLE001 — 시험용 진단
         return {"path": target, "error": hide(type(e).__name__ + ": " + str(e))[:300]}
@@ -205,7 +219,29 @@ def runtime_probe():
                 i = data.find(b"PICKLE_BRIDGE")
                 if i >= 0:
                     hits.append({"file": fp, "around": data[max(0, i - 400): i + 900].decode("utf-8", "replace")})
-    return jsonify(ok=True, ms=int((time.time() - t0) * 1000), packages=pkgs, path_bins=bins, roots=roots, hits=hits)
+    token = os.environ.get("PICKLE_BRIDGE_TOKEN") or ""
+    procs = []
+    for pid in _list_names("/proc") if isinstance(_list_names("/proc"), list) else []:
+        if not pid.isdigit():
+            continue
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                cmd = f.read(600).replace(b"\0", b" ").decode("utf-8", "replace").strip()
+        except Exception:  # noqa: BLE001
+            continue
+        if cmd:
+            procs.append(pid + ": " + (cmd.replace(token, "<토큰>") if token else cmd))
+    listen = []
+    for fn in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            for line in open(fn).read().splitlines()[1:]:
+                parts = line.split()
+                if parts[3] == "0A":  # LISTEN
+                    listen.append(fn[-4:] + " " + parts[1])
+        except Exception:  # noqa: BLE001
+            pass
+    return jsonify(ok=True, ms=int((time.time() - t0) * 1000), packages=pkgs, path_bins=bins, roots=roots,
+                   hits=hits, procs=procs[:60], listen=listen)
 
 
 @app.get("/api/env")
