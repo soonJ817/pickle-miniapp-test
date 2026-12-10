@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("DATA_DIR") or os.getcwd()
 DB_PATH = os.path.join(DATA_DIR, "shopping.db")
 OUTSIDE_URL = "https://api.github.com/zen"  # 인증 없는 공개 GET, 짧은 글 한 줄을 준다
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (

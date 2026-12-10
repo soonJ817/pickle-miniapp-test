@@ -59,12 +59,14 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:.78rem;background:var(--
       <button class="ghost" id="recheck" type="button">다시 확인</button>
       <button id="copy" type="button">결과 복사</button>
     </div>
+    <div id="note" class="sub" hidden></div>
     <pre id="report" hidden></pre>
   </section>
 </main>
 
 <script>
 'use strict';
+var VERSION_UI = '0.1.1';
 var OUTSIDE_URL = 'https://api.github.com/zen';
 var LS_KEY = 'pickle_test_opened';
 var result = { version: null, opened_at: new Date().toISOString(), ua: navigator.userAgent, width: window.innerWidth,
@@ -96,7 +98,8 @@ function render(items) {
     li.appendChild(cb); li.appendChild(sp); list.appendChild(li);
   });
 }
-function after(d) { if (d && d.items) { render(d.items); } else if (d && d.detail) { alert(d.detail); } }
+function say(msg) { var n = $('note'); n.hidden = !msg; n.textContent = msg || ''; }
+function after(d) { if (d && d.items) { render(d.items); say(''); } else if (d && d.detail) { say(d.detail); } }
 
 function checkAll() {
   ['r-backend', 'r-store', 'r-out-back', 'r-out-front', 'r-local'].forEach(function (id) { mark(id, null, '확인 중…'); });
@@ -144,9 +147,8 @@ $('recheck').addEventListener('click', checkAll);
 $('copy').addEventListener('click', function () {
   var text = '[피클 미니앱 시험 결과]\n' + JSON.stringify(result, null, 2);
   var pre = $('report'); pre.hidden = false; pre.textContent = text;
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(function () { alert('복사했습니다. 대화창에 붙여 주세요.'); }, function () { alert('복사가 막혀 아래에 글로 띄웠습니다. 길게 눌러 복사해 주세요.'); });
-  } else { alert('복사가 안 돼 아래에 글로 띄웠습니다.'); }
+  say('아래 글을 길게 눌러 복사해 대화창에 붙여 주세요.');
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(function () { say('복사했습니다. 안 되면 아래 글을 길게 눌러 복사해 주세요.'); }, function () {}); } } catch (e) { /* 미니앱 화면에서는 막혀 있다 */ }
 });
 
 checkAll();
