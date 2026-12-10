@@ -57,6 +57,8 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:.78rem;background:var(--
     <div class="row"><b>바깥 서버 호출(화면)</b><span id="r-out-front" class="wait">확인 중…</span></div>
     <div class="row"><b>화면 저장소(localStorage)</b><span id="r-local" class="wait">확인 중…</span></div>
     <div class="row"><b>피클 연결(브리지)</b><span id="r-bridge" class="wait">확인 중…</span></div>
+    <div class="row"><b>백엔드가 사는 시간</b><span id="r-life" class="wait">확인 중…</span></div>
+    <div class="row"><b>바깥 접속 범위</b><span id="r-net" class="wait">확인 중…</span></div>
     <div class="actions">
       <button class="ghost" id="recheck" type="button">다시 확인</button>
       <button id="copy" type="button">결과 복사</button>
@@ -104,7 +106,7 @@ function say(msg) { var n = $('note'); n.hidden = !msg; n.textContent = msg || '
 function after(d) { if (d && d.items) { render(d.items); say(''); } else if (d && d.detail) { say(d.detail); } }
 
 function checkAll() {
-  ['r-backend', 'r-store', 'r-out-back', 'r-out-front', 'r-local', 'r-bridge'].forEach(function (id) { mark(id, null, '확인 중…'); });
+  ['r-backend', 'r-store', 'r-out-back', 'r-out-front', 'r-local', 'r-bridge', 'r-life', 'r-net'].forEach(function (id) { mark(id, null, '확인 중…'); });
 
   // 화면 저장소
   try {
@@ -140,6 +142,15 @@ function checkAll() {
     .then(function (d) { d.ms = Date.now() - t0; result.outside_front = d; mark('r-out-front', d.ok, d.ok ? '됨 (' + d.ms + 'ms)' : '안 됨 — ' + d.text); });
 
   api('GET', 'api/env').then(function (d) { result.env = d; });
+  api('GET', 'api/probe-runtime').then(function (d) {
+    result.runtime = d;
+    mark('r-life', !!(d && d.bg_ticks > 0), d ? ('열린 횟수 ' + d.load_count + ' · 백그라운드 ' + d.bg_ticks + ' · ' + d.alive_sec + '초') : '확인 못 함');
+  });
+  api('GET', 'api/probe-net').then(function (d) {
+    result.net = d;
+    var oks = (d.targets || []).filter(function (x) { return x.ok; });
+    mark('r-net', oks.length > 0, (d.targets || []).map(function (x) { return x.label + (x.ok ? '✓' : '✗'); }).join(' · '));
+  });
   api('POST', 'api/bridge-probe', {}).then(function (d) {
     result.bridge = d;
     var found = (d && d.found) || [];

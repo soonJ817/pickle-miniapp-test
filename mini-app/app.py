@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("DATA_DIR") or os.getcwd()
 DB_PATH = os.path.join(DATA_DIR, "shopping.db")
 OUTSIDE_URL = "https://api.github.com/zen"  # 인증 없는 공개 GET, 짧은 글 한 줄을 준다
-VERSION = "0.1.9"
+VERSION = "0.2.0"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -38,6 +38,28 @@ CREATE TABLE IF NOT EXISTS meta (
     value TEXT
 );
 """
+
+import threading as _th
+
+_STARTED_AT = time.time()
+_LOAD_COUNT = 0
+_BG_TICKS = 0
+_BG_ON = False
+
+
+def _bg_loop():
+    global _BG_TICKS
+    while True:
+        time.sleep(2)
+        _BG_TICKS += 1
+
+
+def _ensure_bg():
+    global _BG_ON
+    if not _BG_ON:
+        _BG_ON = True
+        _th.Thread(target=_bg_loop, daemon=True).start()
+
 
 app = Flask(__name__, root_path=HERE)
 
@@ -182,6 +204,40 @@ def _probe(target, headers, hide, data=None):
         return {"path": target, "status": e.code, "type": e.headers.get("Content-Type"), "body": hide(body)}
     except Exception as e:  # noqa: BLE001 — 시험용 진단
         return {"path": target, "error": hide(type(e).__name__ + ": " + str(e))[:300]}
+
+
+@app.get("/api/probe-runtime")
+def probe_runtime():
+    """백엔드가 요청과 요청 사이에 사는지 본다(읽기만, 바깥 접속 없음)."""
+    global _LOAD_COUNT
+    _LOAD_COUNT += 1
+    _ensure_bg()
+    return jsonify(load_count=_LOAD_COUNT, bg_ticks=_BG_TICKS, alive_sec=int(time.time() - _STARTED_AT))
+
+
+EXT_TARGETS = [
+    ("https", "https://api.github.com/zen"),
+    ("http(비TLS)", "http://httpbin.org/get"),
+    ("리다이렉트", "http://github.com"),
+    ("비표준 포트 8080", "https://httpbin.org:8080/get"),
+    ("내부망(차단 기대)", "http://169.254.169.254/latest/meta-data/"),
+]
+
+
+@app.get("/api/probe-net")
+def probe_net():
+    """바깥 접속이 어디까지 되는지 본다(GET만, 받은 앞 80자만)."""
+    out = []
+    for label, url in EXT_TARGETS:
+        t0 = time.time()
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "pickle-miniapp-test"})
+            with urllib.request.urlopen(req, timeout=6) as r:
+                body = r.read(80).decode("utf-8", "replace")
+            out.append({"label": label, "ok": True, "status": r.status, "ms": int((time.time() - t0) * 1000), "head": body})
+        except Exception as e:  # noqa: BLE001
+            out.append({"label": label, "ok": False, "detail": type(e).__name__ + ": " + str(e)[:80]})
+    return jsonify(targets=out)
 
 
 @app.get("/api/env")
