@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("DATA_DIR") or os.getcwd()
 DB_PATH = os.path.join(DATA_DIR, "shopping.db")
 OUTSIDE_URL = "https://api.github.com/zen"  # 인증 없는 공개 GET, 짧은 글 한 줄을 준다
-VERSION = "0.1.7"
+VERSION = "0.1.8"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -242,6 +242,27 @@ def runtime_probe():
             pass
     return jsonify(ok=True, ms=int((time.time() - t0) * 1000), packages=pkgs, path_bins=bins, roots=roots,
                    hits=hits, procs=procs[:60], listen=listen)
+
+
+def _ver(v):
+    return tuple(int(x) for x in v.split(".") if x.isdigit())
+
+
+LATEST_URL = "https://raw.githubusercontent.com/soonJ817/pickle-miniapp-test/master/mini-app/app.py"
+
+
+@app.get("/api/latest")
+def latest():
+    """저장소에 더 새 판이 있는지 본다(판 번호 글자만 읽음 — 코드는 받아 돌리지 않는다).
+    업데이트 자체는 피클이 한다: 이용자가 피클에 「업데이트해줘」라고 말하면 새 코드로 바꾸고 신뢰를 다시 묻는다."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(LATEST_URL, headers={"User-Agent": "pickle-miniapp-test"}), timeout=8) as r:
+            text = r.read(20000).decode("utf-8", "replace")
+        line = next((l for l in text.splitlines() if l.startswith("VERSION = ")), "")
+        newest = line.split('"')[1] if '"' in line else None
+        return jsonify(ok=True, current=VERSION, latest=newest, newer=bool(newest) and _ver(newest) > _ver(VERSION))
+    except Exception as e:  # noqa: BLE001
+        return jsonify(ok=False, current=VERSION, detail=type(e).__name__)
 
 
 @app.get("/api/env")

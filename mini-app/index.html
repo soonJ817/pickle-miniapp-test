@@ -38,7 +38,8 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:.78rem;background:var(--
   <h1>🛒 장보기 메모 <small class="sub">(시험판)</small></h1>
   <div class="sub">살 것을 적고, 산 것은 눌러 지웁니다. 아래 「확인 결과」는 이 미니앱이 피클 안에서 무엇을 할 수 있는지 보는 칸입니다.</div>
 
-  <section class="card">
+<div id="update" class="sub" hidden style="margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#2a3a2c"></div>
+    <section class="card">
     <h2>살 것</h2>
     <form id="addForm">
       <input id="name" placeholder="예: 우유" maxlength="60" autocomplete="off">
@@ -159,6 +160,14 @@ setInterval(function () {
   if (document.hidden) return;
   api('GET', 'api/load').then(function (d) { if (d && d.items) render(d.items); });
 }, 5000);
+// 새 판 알림: 저장소의 판 번호만 보고, 업데이트는 피클에 말하도록 안내한다.
+api('GET', 'api/latest').then(function (d) {
+  if (d && d.newer) {
+    var el = $('update');
+    el.textContent = '새 판(' + d.latest + ')이 있어요. 피클 채팅에 「장보기 미니앱 업데이트해줘」라고 말하면 바뀌어요. 바뀐 뒤 신뢰를 한 번 더 눌러 주세요.';
+    el.hidden = false;
+  }
+});
 $('recheck').addEventListener('click', checkAll);
 $('copy').addEventListener('click', function () {
   var text = '[피클 미니앱 시험 결과]\n' + JSON.stringify(result, null, 2);
