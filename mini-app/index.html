@@ -66,7 +66,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:.78rem;background:var(--
 
 <script>
 'use strict';
-var VERSION_UI = '0.1.1';
+var VERSION_UI = '0.1.2';
 var OUTSIDE_URL = 'https://api.github.com/zen';
 var LS_KEY = 'pickle_test_opened';
 var result = { version: null, opened_at: new Date().toISOString(), ua: navigator.userAgent, width: window.innerWidth,
@@ -112,8 +112,9 @@ function checkAll() {
     mark('r-local', true, prev ? '남아 있음(처음 연 때 ' + prev.slice(0, 16) + ')' : '처음 엶 — 다시 열어 확인');
   } catch (e) { result.local = 'error: ' + e.message; mark('r-local', false, '안 됨'); }
 
-  var boot = window.initialData ? Promise.resolve(window.initialData) : api('GET', 'api/load');
-  boot.then(function (d) {
+  // 피클이 넣어 주는 initialData는 예전 값일 수 있다(12-10 실측: 다시 열면 빈 목록 → 「새로 고침」 뒤 항목이 보임).
+  // 그래서 initialData로 먼저 그리고, 백엔드에서 지금 값을 받아 다시 그린다.
+  function show(d) {
     if (d && d.items) {
       result.backend = 'ok'; result.version = d.version; result.first_open = d.first_open; result.item_count = d.items.length;
       mark('r-backend', true, '됨 (v' + d.version + ')');
@@ -122,7 +123,9 @@ function checkAll() {
     } else {
       result.backend = 'fail: ' + (d && d.detail); mark('r-backend', false, '안 됨 — ' + (d && d.detail)); mark('r-store', false, '백엔드 없음');
     }
-  });
+  }
+  if (window.initialData) show(window.initialData);
+  api('GET', 'api/load').then(function (d) { if (d && d.items) show(d); else if (!window.initialData) show(d); });
 
   api('POST', 'api/check-outside', {}).then(function (d) {
     result.outside_backend = d;
