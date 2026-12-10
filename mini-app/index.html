@@ -152,6 +152,12 @@ $('addForm').addEventListener('submit', function (ev) {
   api('POST', 'api/items', { name: v }).then(function (d) { $('name').value = ''; after(d); mark('r-store', true, '추가됨 — 닫았다 다시 열어 남는지 보세요'); });
 });
 $('clearDone').addEventListener('click', function () { api('POST', 'api/items/clear-done', {}).then(after); });
+// 구름이가 채팅에서 미니앱에 항목을 넣으면 열린 화면이 모른다(12-10 실측: 「새로 고침」을 눌러야 보임).
+// 화면이 보이는 동안 5초마다 목록만 다시 받아 그린다.
+setInterval(function () {
+  if (document.hidden) return;
+  api('GET', 'api/load').then(function (d) { if (d && d.items) render(d.items); });
+}, 5000);
 $('recheck').addEventListener('click', checkAll);
 $('copy').addEventListener('click', function () {
   var text = '[피클 미니앱 시험 결과]\n' + JSON.stringify(result, null, 2);
