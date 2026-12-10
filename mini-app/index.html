@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>장보기 메모 (시험판)</title>
+<style>
+:root{--bg:#f7f6f2;--fg:#1c1c1a;--muted:#6d6c66;--card:#fff;--line:#e2dfd6;--accent:#2f6b3a;--bad:#b0442a}
+@media (prefers-color-scheme: dark){:root{--bg:#161715;--fg:#ecebe6;--muted:#a3a29b;--card:#1f201d;--line:#34352f;--accent:#8fc79a;--bad:#ec8c72}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 -apple-system,"Apple SD Gothic Neo",sans-serif}
+main{max-width:520px;margin:0 auto;padding:18px 16px 40px}
+h1{font-size:1.25rem;margin:0 0 2px}
+.sub{color:var(--muted);font-size:.85rem;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0}
+h2{font-size:1rem;margin:0 0 8px}
+form{display:flex;gap:8px}
+input{flex:1;min-width:0;font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}
+button{font:inherit;padding:9px 12px;border:0;border-radius:8px;background:var(--accent);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}
+ul{list-style:none;margin:8px 0 0;padding:0}
+li{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line)}
+li:last-child{border-bottom:0}
+li.done span{text-decoration:line-through;color:var(--muted)}
+li input{flex:none;width:20px;height:20px}
+.empty{color:var(--muted);font-size:.9rem;padding:6px 0}
+.row{display:flex;justify-content:space-between;gap:8px;padding:5px 0;font-size:.9rem;border-bottom:1px dashed var(--line)}
+.row:last-child{border-bottom:0}
+.row b{font-weight:600}
+.ok{color:var(--accent)} .bad{color:var(--bad)} .wait{color:var(--muted)}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+pre{white-space:pre-wrap;word-break:break-all;font-size:.78rem;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0 0}
+</style>
+</head>
+<body>
+<main>
+  <h1>🛒 장보기 메모 <small class="sub">(시험판)</small></h1>
+  <div class="sub">살 것을 적고, 산 것은 눌러 지웁니다. 아래 「확인 결과」는 이 미니앱이 피클 안에서 무엇을 할 수 있는지 보는 칸입니다.</div>
+
+  <section class="card">
+    <h2>살 것</h2>
+    <form id="addForm">
+      <input id="name" placeholder="예: 우유" maxlength="60" autocomplete="off">
+      <button type="submit">추가</button>
+    </form>
+    <ul id="list"></ul>
+    <div class="actions"><button class="ghost" id="clearDone" type="button">산 것 지우기</button></div>
+  </section>
+
+  <section class="card">
+    <h2>확인 결과</h2>
+    <div class="row"><b>백엔드 연결</b><span id="r-backend" class="wait">확인 중…</span></div>
+    <div class="row"><b>저장(다시 열어도 남나)</b><span id="r-store" class="wait">확인 중…</span></div>
+    <div class="row"><b>바깥 서버 호출(백엔드)</b><span id="r-out-back" class="wait">확인 중…</span></div>
+    <div class="row"><b>바깥 서버 호출(화면)</b><span id="r-out-front" class="wait">확인 중…</span></div>
+    <div class="row"><b>화면 저장소(localStorage)</b><span id="r-local" class="wait">확인 중…</span></div>
+    <div class="actions">
+      <button class="ghost" id="recheck" type="button">다시 확인</button>
+      <button id="copy" type="button">결과 복사</button>
+    </div>
+    <pre id="report" hidden></pre>
+  </section>
+</main>
+
+<script>
+'use strict';
+var OUTSIDE_URL = 'https://api.github.com/zen';
+var LS_KEY = 'pickle_test_opened';
+var result = { version: null, opened_at: new Date().toISOString(), ua: navigator.userAgent, width: window.innerWidth,
+  initialData: !!window.initialData };
+
+function $(id) { return document.getElementById(id); }
+function mark(id, ok, text) { var el = $(id); el.className = ok === null ? 'wait' : (ok ? 'ok' : 'bad'); el.textContent = text; }
+
+function api(method, path, data) {
+  var opts = { method: method, headers: { 'Accept': 'application/json' } };
+  if (data !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(data); }
+  return fetch(path, opts).then(function (res) {
+    return res.text().then(function (raw) {
+      var d; try { d = raw ? JSON.parse(raw) : {}; } catch (e) { d = { ok: false, detail: 'JSON 아님: ' + raw.slice(0, 80) }; }
+      if (!res.ok && d.ok === undefined) { d.ok = false; d.detail = d.detail || ('HTTP ' + res.status); }
+      return d;
+    });
+  }).catch(function (err) { return { ok: false, detail: '백엔드에 닿지 않음 (' + (err && err.message) + ')' }; });
+}
+
+function render(items) {
+  var list = $('list'); list.innerHTML = '';
+  if (!items || !items.length) { var e = document.createElement('li'); e.className = 'empty'; e.textContent = '아직 없습니다.'; list.appendChild(e); return; }
+  items.forEach(function (it) {
+    var li = document.createElement('li'); if (it.done) { li.className = 'done'; }
+    var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!it.done;
+    cb.addEventListener('change', function () { api('POST', 'api/items/toggle', { id: it.id }).then(after); });
+    var sp = document.createElement('span'); sp.textContent = it.name;
+    li.appendChild(cb); li.appendChild(sp); list.appendChild(li);
+  });
+}
+function after(d) { if (d && d.items) { render(d.items); } else if (d && d.detail) { alert(d.detail); } }
+
+function checkAll() {
+  ['r-backend', 'r-store', 'r-out-back', 'r-out-front', 'r-local'].forEach(function (id) { mark(id, null, '확인 중…'); });
+
+  // 화면 저장소
+  try {
+    var prev = localStorage.getItem(LS_KEY);
+    localStorage.setItem(LS_KEY, prev || result.opened_at);
+    result.local = prev ? 'kept' : 'first';
+    mark('r-local', true, prev ? '남아 있음(처음 연 때 ' + prev.slice(0, 16) + ')' : '처음 엶 — 다시 열어 확인');
+  } catch (e) { result.local = 'error: ' + e.message; mark('r-local', false, '안 됨'); }
+
+  var boot = window.initialData ? Promise.resolve(window.initialData) : api('GET', 'api/load');
+  boot.then(function (d) {
+    if (d && d.items) {
+      result.backend = 'ok'; result.version = d.version; result.first_open = d.first_open; result.item_count = d.items.length;
+      mark('r-backend', true, '됨 (v' + d.version + ')');
+      render(d.items);
+      mark('r-store', true, d.items.length ? '항목 ' + d.items.length + '개 남아 있음' : '항목을 추가한 뒤 닫았다 다시 열어 보세요');
+    } else {
+      result.backend = 'fail: ' + (d && d.detail); mark('r-backend', false, '안 됨 — ' + (d && d.detail)); mark('r-store', false, '백엔드 없음');
+    }
+  });
+
+  api('POST', 'api/check-outside', {}).then(function (d) {
+    result.outside_backend = d;
+    mark('r-out-back', !!d.ok, d.ok ? '됨 (' + d.ms + 'ms)' : '안 됨 — ' + (d.detail || ''));
+  });
+
+  var t0 = Date.now();
+  fetch(OUTSIDE_URL).then(function (r) { return r.text().then(function (t) { return { ok: r.ok, status: r.status, text: t.slice(0, 120) }; }); })
+    .catch(function (e) { return { ok: false, text: String(e && e.message) }; })
+    .then(function (d) { d.ms = Date.now() - t0; result.outside_front = d; mark('r-out-front', d.ok, d.ok ? '됨 (' + d.ms + 'ms)' : '안 됨 — ' + d.text); });
+
+  api('GET', 'api/env').then(function (d) { result.env = d; });
+}
+
+$('addForm').addEventListener('submit', function (ev) {
+  ev.preventDefault();
+  var v = $('name').value.trim(); if (!v) { return; }
+  api('POST', 'api/items', { name: v }).then(function (d) { $('name').value = ''; after(d); mark('r-store', true, '추가됨 — 닫았다 다시 열어 남는지 보세요'); });
+});
+$('clearDone').addEventListener('click', function () { api('POST', 'api/items/clear-done', {}).then(after); });
+$('recheck').addEventListener('click', checkAll);
+$('copy').addEventListener('click', function () {
+  var text = '[피클 미니앱 시험 결과]\n' + JSON.stringify(result, null, 2);
+  var pre = $('report'); pre.hidden = false; pre.textContent = text;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(function () { alert('복사했습니다. 대화창에 붙여 주세요.'); }, function () { alert('복사가 막혀 아래에 글로 띄웠습니다. 길게 눌러 복사해 주세요.'); });
+  } else { alert('복사가 안 돼 아래에 글로 띄웠습니다.'); }
+});
+
+checkAll();
+</script>
+</body>
+</html>
