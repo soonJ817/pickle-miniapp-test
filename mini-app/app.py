@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("DATA_DIR") or os.getcwd()
 DB_PATH = os.path.join(DATA_DIR, "shopping.db")
 OUTSIDE_URL = "https://api.github.com/zen"  # 인증 없는 공개 GET, 짧은 글 한 줄을 준다
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -141,4 +141,17 @@ def env():
         data_dir_set=bool(os.environ.get("DATA_DIR")),
         db_path=DB_PATH,
         env_keys_count=len(os.environ),
+        # 피클이 백엔드에 무엇을 넘겨 주는지(계정 · 파일을 읽는 길이 있나) 보려고 이름만 보인다. 값은 내보내지 않는다.
+        env_key_names=sorted(os.environ.keys()),
+        cwd=os.getcwd(),
+        workspace=_list_names("/workspace"),
+        cwd_entries=_list_names(os.getcwd()),
     )
+
+
+def _list_names(path):
+    """폴더 맨 위 이름만(안의 내용은 읽지 않음). 없거나 못 읽으면 그 까닭."""
+    try:
+        return sorted(os.listdir(path))[:50]
+    except Exception as e:  # noqa: BLE001 — 시험용 진단
+        return "읽지 못함: " + type(e).__name__
